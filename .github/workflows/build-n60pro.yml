@@ -15,6 +15,7 @@ jobs:
     steps:
       - name: Free disk space
         run: |
+          # Remove large preinstalled toolchains to avoid runner ENOSPC
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
 
