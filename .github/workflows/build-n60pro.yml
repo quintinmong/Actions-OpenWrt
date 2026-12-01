@@ -48,14 +48,9 @@ jobs:
           CONFIG_PACKAGE_dnsmasq-full=y
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-ssl=y
-          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-wireguard-zh-cn=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-app-wol=y
-          CONFIG_PACKAGE_luci-i18n-wol-zh-cn=y
           CONFIG_PACKAGE_luci-app-ttyd=y
-          CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_PACKAGE_luci-app-openclash=y
           CONFIG_PACKAGE_luci-compat=y
@@ -97,6 +92,7 @@ jobs:
           EOF
           cat > files/etc/sysctl.d/99-perf.conf <<'EOF'
           net.netfilter.nf_conntrack_max=65536
+          net.core.rps_sock_flow_entries=128
           EOF
           cat > files/etc/uci-defaults/99-personal-settings <<'EOF'
           #!/bin/sh
