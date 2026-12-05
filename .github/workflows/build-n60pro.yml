@@ -83,10 +83,112 @@ jobs:
           CONFIG_PACKAGE_kmod-mt7915e=y
           EOF
           make defconfig
-          mkdir -p files/etc/uci-defaults files/etc/sysctl.d files/etc/openclash/core files/etc
+          mkdir -p files/etc/uci-defaults files/etc/sysctl.d files/etc/openclash/core files/etc files/usr/share/rpcd/acl.d files/www/luci-static/resources/view/status/include
           curl -fsSL "https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz" | tar -xz -C files/etc/openclash/core
           mv files/etc/openclash/core/clash files/etc/openclash/core/clash_meta
           chmod +x files/etc/openclash/core/clash_meta
+          cat > files/usr/share/rpcd/acl.d/luci-mod-status-tailscale.json <<'EOF'
+          {
+            "luci-mod-status-index": {
+              "description": "Grant read access to Tailscale status on overview page",
+              "read": {
+                "file": {
+                  "/usr/sbin/tailscale status --json": [ "exec" ]
+                },
+                "ubus": {
+                  "file": [ "exec" ]
+                }
+              }
+            }
+          }
+          EOF
+          cat > files/www/luci-static/resources/view/status/include/70_tailscale.js <<'EOF'
+          'use strict';
+          'require baseclass';
+          'require fs';
+
+          function fmtBytes(b) {
+            if (!b || b <= 0) return "0 B";
+            var u = ["B", "KB", "MB", "GB", "TB"], i = 0;
+            while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+            return (i === 0 ? b : b.toFixed(1)) + " " + u[i];
+          }
+
+          return baseclass.extend({
+            title: "Tailscale 组网设备",
+
+            load: function() {
+              return fs.exec("/usr/sbin/tailscale", ["status", "--json"]).then(function(res) {
+                if (res && res.code === 0 && res.stdout) {
+                  try { return JSON.parse(res.stdout); } catch (e) {}
+                }
+                return null;
+              }).catch(function() { return null; });
+            },
+
+            render: function(data) {
+              if (!data) {
+                return E("div", { "class": "cbi-section" }, [
+                  E("em", {}, "无法读取 Tailscale 状态（服务未运行或未登录）")
+                ]);
+              }
+
+              var rows = [];
+              var addNode = function(node, isSelf) {
+                if (!node) return;
+                var ip = (node.TailscaleIPs && node.TailscaleIPs.length) ? node.TailscaleIPs[0] : "-";
+                var online = isSelf ? (data.BackendState === "Running") : !!node.Online;
+                var conn = "-";
+                if (isSelf) {
+                  conn = "本机" + (node.Relay ? " (DERP: " + node.Relay + ")" : "");
+                } else if (node.CurAddr) {
+                  conn = "直连 (" + node.CurAddr + ")";
+                } else if (node.Relay) {
+                  conn = "中继 (DERP: " + node.Relay + ")";
+                } else if (online) {
+                  conn = "在线空闲";
+                }
+                var traffic = isSelf ? "-" : ("↓ " + fmtBytes(node.RxBytes) + " / ↑ " + fmtBytes(node.TxBytes));
+                rows.push(E("tr", { "class": "tr" }, [
+                  E("td", { "class": "td left" }, [
+                    E("strong", {}, node.HostName || "-"),
+                    isSelf ? E("span", { "style": "margin-left:6px;font-size:11px;opacity:0.7" }, "(本机)") : ""
+                  ]),
+                  E("td", { "class": "td left" }, ip),
+                  E("td", { "class": "td left" }, node.OS || "-"),
+                  E("td", { "class": "td left" }, [
+                    E("span", {
+                      "style": "display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:" + (online ? "#22c55e" : "#94a3b8")
+                    }),
+                    online ? "在线" : "离线"
+                  ]),
+                  E("td", { "class": "td left" }, conn),
+                  E("td", { "class": "td left" }, traffic)
+                ]));
+              };
+
+              addNode(data.Self, true);
+              if (data.Peer) {
+                Object.keys(data.Peer).forEach(function(k) {
+                  addNode(data.Peer[k], false);
+                });
+              }
+
+              var table = E("table", { "class": "table" }, [
+                E("tr", { "class": "tr table-titles" }, [
+                  E("th", { "class": "th left" }, "节点名称"),
+                  E("th", { "class": "th left" }, "Tailscale IP"),
+                  E("th", { "class": "th left" }, "系统"),
+                  E("th", { "class": "th left" }, "状态"),
+                  E("th", { "class": "th left" }, "连接方式 / DERP"),
+                  E("th", { "class": "th left" }, "收发流量")
+                ])
+              ]);
+              rows.forEach(function(r) { table.appendChild(r); });
+              return table;
+            }
+          });
+          EOF
           cat > files/etc/modules.conf <<'EOF'
           options mt7915e wed_enable=Y
           EOF
@@ -112,6 +214,9 @@ jobs:
           uci set dhcp.@dnsmasq[0].filter_aaaa='1'
           uci set firewall.@defaults[0].flow_offloading='1'
           uci set firewall.@defaults[0].flow_offloading_hw='1'
+          if [ "$(uci -q get firewall.@zone[0].name)" = "lan" ] && ! uci -q get firewall.@zone[0].device | grep -qw "tailscale0"; then
+            uci add_list firewall.@zone[0].device='tailscale0'
+          fi
           uci set luci.main.lang='zh_cn'
           uci set luci.main.mediaurlbase='/luci-static/argon'
           uci -q set uhttpd.main.redirect_https='0'
